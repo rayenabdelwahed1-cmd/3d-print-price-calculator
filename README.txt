@@ -16,3 +16,7 @@ IMPORTANT DATA NOTE
 The app is public by link, but each visitor has their own local browser storage.
 Rates, saved invoices and calculator settings are NOT shared between users and are not synchronized between devices.
 Clearing the browser's site data can erase locally saved rates and invoices. Consider keeping invoice copies separately.
+
+
+PDF INVOICES
+Open a saved or newly created invoice and press 'Save invoice as PDF'. In the print dialog, choose 'Save as PDF' (on Android, use the printer/destination selector if needed).

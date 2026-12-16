@@ -42,6 +42,23 @@ body{background:var(--bg);color:var(--ink);font:400 16px/1.45 var(--font-body)}
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
 <link rel="apple-touch-icon" href="./icons/icon-192.png">
+
+<style>
+@media print {
+  @page { size: A4; margin: 14mm; }
+  html, body { background: #fff !important; color: #14202a !important; }
+  body > * { display: none !important; }
+  main { display: block !important; max-width: none !important; margin: 0 !important; padding: 0 !important; }
+  main > * { display: none !important; }
+  #invView { display: block !important; visibility: visible !important; border: 0 !important; box-shadow: none !important; margin: 0 !important; padding: 0 !important; }
+  #invView > * { display: none !important; }
+  #invView #invoice { display: block !important; visibility: visible !important; border: 0 !important; padding: 0 !important; }
+  #invoice .iwrap { overflow: visible !important; }
+  #invoice table { page-break-inside: auto; }
+  #invoice tr { page-break-inside: avoid; page-break-after: auto; }
+}
+</style>
+
 </head>
 <body>
 
@@ -215,7 +232,8 @@ details.card[open] summary{margin-bottom:12px}
   <section class="card" id="invView" aria-labelledby="invViewH" hidden>
     <h2 id="invViewH">Your invoice</h2>
     <div class="invoice" id="invoice"></div>
-    <div class="note">To send it, take a screenshot of the invoice above, or copy the text below into a message.</div>
+    <div class="note">Save a clean PDF copy to send to your client, or copy the invoice text into a message.</div>
+    <button type="button" class="btn" id="pdfInv">Save invoice as PDF</button>
     <div class="quote">
       <label for="invText">Invoice as text</label>
       <textarea id="invText" readonly style="min-height:150px"></textarea>
@@ -537,6 +555,7 @@ details.card[open] summary{margin-bottom:12px}
   $("invDate").addEventListener("input",renderCart);
   $("invDate").addEventListener("change",renderCart);
   $("closeInv").addEventListener("click",function(){$("invView").hidden=true;$("invCard").scrollIntoView()});
+  $("pdfInv").addEventListener("click",function(){window.print()});
   $("copyInv").addEventListener("click",function(){
     var ta=$("invText"),b=this;
     function done(x){b.textContent=x;setTimeout(function(){b.textContent="Copy invoice text"},1800)}
