@@ -1,0 +1,573 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>3D print price calculator</title>
+<meta name="claude:search" content="A price calculator for 3D printing jobs. You enter filament grams, print time, work minutes and extras, and it shows the selling price with a cost breakdown. You can add pieces to an invoice, save it with an automatic number, and get a ready-to-send invoice in French or English. Rates are saved in the browser. Also known as a print quote tool or 3D printing cost estimator.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: sticky price strip on top, job inputs, cost breakdown, collapsible rates. */
+:root{
+  --bg:#f2f5f7; --surface:#ffffff; --ink:#14202a; --muted:#5a6a77; --line:#d6dee5;
+  --accent:#0b6e8a; --accent-ink:#ffffff; --field:#f7f9fb;
+  --c-material:#0b6e8a; --c-machine:#5b7fa6; --c-labor:#c9822b; --c-extras:#8d6fb3; --c-fail:#a9b4be; --c-profit:#2f8f5b;
+  --font-body:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --font-num:"IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --bg:#0f171d; --surface:#17222a; --ink:#e7eef3; --muted:#93a3b0; --line:#2a3a46;
+    --accent:#4fb6d3; --accent-ink:#0b1a21; --field:#101a21;
+    --c-material:#4fb6d3; --c-machine:#7f9fc6; --c-labor:#e0a04d; --c-extras:#b199d3; --c-fail:#6d7c88; --c-profit:#55c48a;
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0f171d; --surface:#17222a; --ink:#e7eef3; --muted:#93a3b0; --line:#2a3a46;
+  --accent:#4fb6d3; --accent-ink:#0b1a21; --field:#101a21;
+  --c-material:#4fb6d3; --c-machine:#7f9fc6; --c-labor:#e0a04d; --c-extras:#b199d3; --c-fail:#6d7c88; --c-profit:#55c48a;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:400 16px/1.45 var(--font-body)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+
+<meta name="theme-color" content="#0b6e8a">
+<meta name="description" content="Calculate 3D printing prices, manage rates and create invoices.">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
+<link rel="apple-touch-icon" href="./icons/icon-192.png">
+</head>
+<body>
+
+<style>
+.bar{position:sticky;top:0;z-index:5;background:var(--accent);color:var(--accent-ink);padding:10px 16px}
+.bar-in{max-width:880px;margin:0 auto;display:flex;align-items:center;justify-content:space-between;gap:12px}
+.bar h1{margin:0;font-size:14px;font-weight:600;letter-spacing:.02em;opacity:.9}
+.bar .big{font:600 30px/1 var(--font-num);font-variant-numeric:tabular-nums}
+.bar .sub{font-size:12px;opacity:.85;text-align:right}
+</style>
+<header class="bar">
+  <div class="bar-in">
+    <h1>Print price</h1>
+    <div style="text-align:right">
+      <div class="big"><span id="barPrice">0</span> <span id="barCur" style="font-size:14px">TND</span></div>
+      <div class="sub" id="barSub">per piece</div>
+    </div>
+  </div>
+</header>
+
+<style>
+main{max-width:880px;margin:0 auto;padding:16px;display:grid;gap:16px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:16px}
+.card h2{margin:0 0 12px;font-size:13px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.grid .wide{grid-column:1/-1}
+@media (min-width:640px){.grid.three{grid-template-columns:repeat(3,minmax(0,1fr))}}
+label{display:block;font-size:13px;font-weight:500;color:var(--muted);margin-bottom:4px}
+input[type=number],input[type=text],input[type=date],select{width:100%;min-height:44px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--field);color:var(--ink);font:500 16px var(--font-num)}
+input[type=text],input[type=date]{font-family:var(--font-body)}
+select{font-family:var(--font-body)}
+input:focus-visible,select:focus-visible,button:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.hint{font-size:12px;color:var(--muted);margin-top:4px}
+.pair{display:flex;gap:8px;align-items:center}
+.pair span{color:var(--muted);font-size:14px}
+.chips{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.chip{min-height:40px;padding:6px 12px;border:1px solid var(--line);border-radius:999px;background:var(--field);color:var(--ink);font:500 14px var(--font-body);cursor:pointer}
+.chip[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.check{display:flex;gap:10px;align-items:center;min-height:44px}
+.check input{width:20px;height:20px;accent-color:var(--accent)}
+.check label{margin:0;color:var(--ink);font-size:15px}
+</style>
+<main>
+  <section class="card" aria-labelledby="jobH">
+    <h2 id="jobH">The job</h2>
+    <div class="grid">
+      <div class="wide"><label for="jobName">Piece name</label><input id="jobName" type="text" placeholder="e.g. knob, bracket, lamp" autocomplete="off"></div>
+      <div><label for="qty">Quantity</label><input id="qty" type="number" inputmode="numeric" min="1" step="1" value="1"></div>
+      <div><label for="grams">Filament (grams)</label><input id="grams" type="number" inputmode="decimal" min="0" step="any" value="50"><div class="hint">Per piece, from the slicer</div></div>
+      <div class="wide"><label for="filament">Material</label><select id="filament"></select></div>
+      <div class="wide">
+        <label>Print time per piece</label>
+        <div class="pair">
+          <input id="hrs" type="number" inputmode="numeric" min="0" step="1" value="2" aria-label="Hours"><span>h</span>
+          <input id="mins" type="number" inputmode="numeric" min="0" max="59" step="1" value="0" aria-label="Minutes"><span>min</span>
+        </div>
+      </div>
+      <div><label for="post">Work per piece (min)</label><input id="post" type="number" inputmode="numeric" min="0" step="1" value="15"><div class="hint">Setup, supports, sanding, assembly, packing</div></div>
+      <div><label for="extras">Extras per piece (TND)</label><input id="extras" type="number" inputmode="decimal" min="0" step="any" value="0"><div class="hint">Screws, inserts, packaging</div></div>
+      <div class="wide check"><input id="newDesign" type="checkbox"><label for="newDesign">New design, charge modelling time once</label></div>
+      <div class="wide" id="designRow" hidden><label for="designMin">Modelling time (min)</label><input id="designMin" type="number" inputmode="numeric" min="0" step="5" value="60"></div>
+      <div class="wide">
+        <label for="margin">Margin (%)</label>
+        <input id="margin" type="number" inputmode="decimal" min="0" step="5" value="50">
+        <div class="chips" role="group" aria-label="Margin presets">
+          <button type="button" class="chip" data-m="30">Repeat client 30%</button>
+          <button type="button" class="chip" data-m="50">Standard 50%</button>
+          <button type="button" class="chip" data-m="80">Rush or custom 80%</button>
+        </div>
+      </div>
+    </div>
+    <div class="hint" style="margin-top:12px">The values filled in are placeholders. Replace them with your job.</div>
+  </section>
+
+<style>
+.total{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap}
+.total .n{font:600 34px/1.1 var(--font-num);font-variant-numeric:tabular-nums}
+.total .l{color:var(--muted);font-size:14px}
+.stack{display:flex;height:16px;border-radius:8px;overflow:hidden;margin:14px 0;background:var(--line)}
+.stack i{display:block;height:100%;min-width:0}
+.rows{list-style:none;margin:0;padding:0;display:grid;gap:2px}
+.rows li{display:flex;align-items:center;gap:10px;min-height:36px;border-bottom:1px solid var(--line)}
+.rows li:last-child{border-bottom:0}
+.rows .dot{width:10px;height:10px;border-radius:50%;flex:none}
+.rows .nm{flex:1}
+.rows .nm small{display:block;color:var(--muted);font-size:12px}
+.rows .v{font:500 15px var(--font-num);font-variant-numeric:tabular-nums}
+.sum{margin-top:12px;padding-top:12px;border-top:1px solid var(--line);display:grid;gap:6px}
+.sum div{display:flex;justify-content:space-between;gap:12px}
+.sum .v{font:500 15px var(--font-num);font-variant-numeric:tabular-nums}
+.sum .strong{font-weight:600}
+.quote{margin-top:14px}
+.quote textarea{width:100%;min-height:84px;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--field);color:var(--ink);font:400 14px/1.4 var(--font-body);resize:vertical}
+.btn{min-height:44px;padding:8px 16px;border:0;border-radius:8px;background:var(--accent);color:var(--accent-ink);font:600 15px var(--font-body);cursor:pointer;margin-top:8px}
+.btn.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
+.note{font-size:13px;color:var(--muted);margin-top:8px}
+</style>
+  <section class="card" aria-labelledby="resH">
+    <h2 id="resH">Price</h2>
+    <div class="total">
+      <div><div class="l">Selling price per piece</div><div class="n"><span id="unit">0</span> <span style="font-size:16px">TND</span></div></div>
+      <div style="text-align:right"><div class="l" id="totLabel">Total</div><div class="n"><span id="total">0</span> <span style="font-size:16px">TND</span></div></div>
+    </div>
+    <div class="stack" id="stack" role="img" aria-label="Share of each cost in the price"></div>
+    <ul class="rows" id="rows"></ul>
+    <div class="sum">
+      <div><span>Cost per piece before failures and margin</span><span class="v" id="sCost">0</span></div>
+      <div><span>Your profit per piece</span><span class="v strong" id="sProfit">0</span></div>
+      <div><span>Profit per print hour</span><span class="v" id="sHour">0</span></div>
+    </div>
+    <div class="note" id="note"></div>
+    <div class="quote">
+      <label for="quoteText">Message for the client</label>
+      <textarea id="quoteText" readonly></textarea>
+      <button type="button" class="btn" id="copyBtn">Copy message</button>
+    </div>
+  </section>
+
+<style>
+details.card summary{cursor:pointer;font-size:13px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);min-height:32px;display:flex;align-items:center}
+details.card[open] summary{margin-bottom:12px}
+.mat{display:grid;grid-template-columns:1fr 110px;gap:8px;margin-bottom:8px}
+.sep{height:1px;background:var(--line);margin:14px 0}
+</style>
+<style>
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.rows li .chip{min-height:36px;font-size:13px}
+.big-total{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
+.big-total .v{font:600 22px var(--font-num);font-variant-numeric:tabular-nums}
+.invoice{background:#fff;color:#14202a;border:1px solid #cfd8de;border-radius:6px;padding:18px;font:400 14px/1.45 var(--font-body)}
+.invoice .ih{display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap;padding-bottom:12px;border-bottom:2px solid #14202a}
+.invoice .ibiz{font:600 20px/1.2 var(--font-body)}
+.invoice .ir{text-align:right}
+.invoice .ititle{font:600 20px/1.2 var(--font-body);letter-spacing:.06em}
+.invoice .imut{color:#5a6a77;font-size:13px}
+.invoice .icli{margin:14px 0}
+.invoice .ib{font-weight:600}
+.invoice .iwrap{overflow-x:auto;margin-top:12px}
+.invoice table{width:100%;border-collapse:collapse;font-size:13px}
+.invoice th{text-align:left;font-weight:600;color:#5a6a77;border-bottom:1px solid #cfd8de;padding:6px 6px 6px 0}
+.invoice td{padding:8px 6px 8px 0;border-bottom:1px solid #e6ebef;vertical-align:top}
+.invoice .n{text-align:right;font-family:var(--font-num);font-variant-numeric:tabular-nums;white-space:nowrap;padding-left:8px}
+.invoice .itot{margin:12px 0 0 auto;max-width:260px;display:grid;gap:4px}
+.invoice .itot div{display:flex;justify-content:space-between;gap:12px}
+.invoice .itot .strong{font-weight:600;font-size:16px;border-top:2px solid #14202a;padding-top:6px;margin-top:4px}
+.invoice .inote{margin-top:16px;padding-top:10px;border-top:1px solid #e6ebef}
+.invoice .ithx{margin-top:10px}
+.hist{list-style:none;margin:0;padding:0}
+.hist li{display:flex;gap:8px;align-items:center;border-bottom:1px solid var(--line);padding:4px 0}
+.hist li:last-child{border-bottom:0}
+.hbtn{flex:1;min-height:48px;display:grid;grid-template-columns:1fr auto;gap:0 10px;text-align:left;background:none;border:0;color:var(--ink);font:500 15px var(--font-body);cursor:pointer;padding:6px 0}
+.hbtn .hsub{grid-column:1;color:var(--muted);font-size:13px;font-weight:400}
+.hbtn .v{grid-row:1/3;grid-column:2;align-self:center;font:500 15px var(--font-num)}
+</style>
+  <section class="card" id="invCard" aria-labelledby="invH">
+    <h2 id="invH">Invoice</h2>
+    <button type="button" class="btn" id="addLine" style="margin-top:0">Add this piece to the invoice</button>
+    <div class="hint" id="invEmpty">Nothing added yet. Fill in the job above, then add it. You can add several pieces to one invoice.</div>
+    <ul class="rows" id="invLines" style="margin-top:8px"></ul>
+    <div class="grid" style="margin-top:12px">
+      <div><label for="cli">Client name</label><input id="cli" type="text" autocomplete="off"></div>
+      <div><label for="cliPhone">Client phone (optional)</label><input id="cliPhone" type="text" inputmode="tel" autocomplete="off"></div>
+      <div><label for="invDate">Date</label><input id="invDate" type="date"></div>
+      <div><label for="invNo">Invoice number</label><input id="invNo" type="text" readonly></div>
+    </div>
+    <div class="big-total"><span>Invoice total</span><span class="v" id="invTot">0 TND</span></div>
+    <div class="note" id="invVatNote"></div>
+    <button type="button" class="btn" id="saveInv" disabled>Save and create invoice</button>
+  </section>
+
+  <section class="card" id="invView" aria-labelledby="invViewH" hidden>
+    <h2 id="invViewH">Your invoice</h2>
+    <div class="invoice" id="invoice"></div>
+    <div class="note">To send it, take a screenshot of the invoice above, or copy the text below into a message.</div>
+    <div class="quote">
+      <label for="invText">Invoice as text</label>
+      <textarea id="invText" readonly style="min-height:150px"></textarea>
+      <button type="button" class="btn" id="copyInv">Copy invoice text</button>
+      <button type="button" class="btn ghost" id="closeInv">Close</button>
+    </div>
+  </section>
+
+  <details class="card" id="invHist">
+    <summary>Saved invoices</summary>
+    <div class="hint" id="histEmpty">No saved invoices yet.</div>
+    <ul class="hist" id="histList"></ul>
+    <div class="note">Invoices are saved in this browser only. If you clear the browser data, they are lost, so send each one to the client when you create it.</div>
+  </details>
+
+  <details class="card" id="rates">
+    <summary>Your rates</summary>
+    <label>Filament price per kg (TND)</label>
+    <div id="mats"></div>
+    <div class="sep"></div>
+    <div class="grid three">
+      <div><label for="s_machine">Machine per hour</label><input id="s_machine" type="number" inputmode="decimal" min="0" step="any"><div class="hint">Printer wear, power, nozzle</div></div>
+      <div><label for="s_labor">Your time per hour</label><input id="s_labor" type="number" inputmode="decimal" min="0" step="any"></div>
+      <div><label for="s_waste">Waste (%)</label><input id="s_waste" type="number" inputmode="decimal" min="0" step="any"><div class="hint">Purge, supports, brim</div></div>
+      <div><label for="s_fail">Failed prints (%)</label><input id="s_fail" type="number" inputmode="decimal" min="0" step="any"></div>
+      <div><label for="s_min">Minimum price</label><input id="s_min" type="number" inputmode="decimal" min="0" step="any"></div>
+      <div><label for="s_step">Round up to</label><input id="s_step" type="number" inputmode="decimal" min="0.01" step="any"><div class="hint">1 = whole dinars</div></div>
+    </div>
+    <div class="sep"></div>
+    <label>Invoice details</label>
+    <div class="grid">
+      <div class="wide"><label for="s_bizname">Business name</label><input id="s_bizname" type="text" autocomplete="off"></div>
+      <div><label for="s_bizphone">Phone</label><input id="s_bizphone" type="text" inputmode="tel" autocomplete="off"></div>
+      <div><label for="s_lang">Invoice language</label><select id="s_lang"><option value="fr">Français</option><option value="en">English</option></select></div>
+      <div class="wide"><label for="s_bizaddr">Address, tax ID (optional)</label><input id="s_bizaddr" type="text" autocomplete="off"></div>
+      <div class="wide"><label for="s_biznote">Payment note (optional)</label><input id="s_biznote" type="text" placeholder="e.g. Payment on delivery" autocomplete="off"></div>
+      <div><label for="s_vat">VAT (%)</label><input id="s_vat" type="number" inputmode="decimal" min="0" step="any"><div class="hint">0 means no VAT line</div></div>
+    </div>
+    <div class="note">The rates are saved in this browser only. They are starting guesses, so set your real ones.</div>
+    <button type="button" class="btn ghost" id="resetBtn">Reset rates to defaults</button>
+  </details>
+</main>
+
+<script>
+(function(){
+  var KEY="ray-print-price-v1";
+  var DEFAULTS={
+    mats:[{n:"PLA",p:60},{n:"PETG",p:70},{n:"ASA",p:90},{n:"PC",p:120},{n:"PA-CF",p:160}],
+    machine:1.5,labor:15,waste:10,fail:10,min:10,step:1,
+    biz:{name:"Ray Studio",phone:"",addr:"",note:""},lang:"fr",vat:0
+  };
+  function clone(o){return JSON.parse(JSON.stringify(o))}
+  var S=clone(DEFAULTS);
+  try{
+    var raw=localStorage.getItem(KEY);
+    if(raw){var p=JSON.parse(raw);if(p&&p.mats&&p.mats.length===DEFAULTS.mats.length){S=p}}
+  }catch(e){}
+  if(!S.biz)S.biz=clone(DEFAULTS.biz);
+  if(!S.lang)S.lang=DEFAULTS.lang;
+  if(S.vat==null)S.vat=0;
+  function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
+
+  function $(id){return document.getElementById(id)}
+  function num(id){var v=parseFloat($(id).value);return isFinite(v)&&v>0?v:0}
+  function fmt(n,d){return n.toLocaleString("en-US",{minimumFractionDigits:d,maximumFractionDigits:d})}
+  function money(n){return fmt(n,2)}
+  function price(n){var s=S.step;return fmt(n,s>=1&&s%1===0?0:2)}
+
+  /* materials */
+  var sel=$("filament"), matsBox=$("mats");
+  function buildMats(){
+    sel.innerHTML="";matsBox.innerHTML="";
+    S.mats.forEach(function(m,i){
+      var o=document.createElement("option");o.value=i;o.textContent=m.n+" ("+m.p+" TND/kg)";sel.appendChild(o);
+      var row=document.createElement("div");row.className="mat";
+      var a=document.createElement("input");a.type="text";a.value=m.n;a.id="mn"+i;a.setAttribute("aria-label","Material name "+(i+1));
+      var b=document.createElement("input");b.type="number";b.inputMode="decimal";b.min="0";b.step="any";b.value=m.p;b.id="mp"+i;b.setAttribute("aria-label","Price per kg for "+m.n);
+      a.addEventListener("input",function(){S.mats[i].n=a.value||("Material "+(i+1));save();refreshOpts();calc()});
+      b.addEventListener("input",function(){S.mats[i].p=parseFloat(b.value)||0;save();refreshOpts();calc()});
+      row.appendChild(a);row.appendChild(b);matsBox.appendChild(row);
+    });
+    sel.value="0";
+  }
+  function refreshOpts(){
+    for(var i=0;i<sel.options.length;i++){sel.options[i].textContent=S.mats[i].n+" ("+S.mats[i].p+" TND/kg)"}
+  }
+  function loadRates(){
+    $("s_machine").value=S.machine;$("s_labor").value=S.labor;$("s_waste").value=S.waste;
+    $("s_fail").value=S.fail;$("s_min").value=S.min;$("s_step").value=S.step;
+    $("s_bizname").value=S.biz.name||"";$("s_bizphone").value=S.biz.phone||"";
+    $("s_bizaddr").value=S.biz.addr||"";$("s_biznote").value=S.biz.note||"";
+    $("s_lang").value=S.lang;$("s_vat").value=S.vat;
+  }
+  [["s_machine","machine"],["s_labor","labor"],["s_waste","waste"],["s_fail","fail"],["s_min","min"],["s_step","step"]].forEach(function(p){
+    $(p[0]).addEventListener("input",function(){
+      var v=parseFloat($(p[0]).value);
+      if(p[1]==="step"&&!(v>0))v=1;
+      S[p[1]]=isFinite(v)&&v>=0?v:0;save();calc();
+    });
+  });
+  $("resetBtn").addEventListener("click",function(){
+    var kb=S.biz,kl=S.lang,kv=S.vat;
+    S=clone(DEFAULTS);S.biz=kb;S.lang=kl;S.vat=kv;
+    save();buildMats();loadRates();calc();
+  });
+
+  /* chips */
+  var chips=[].slice.call(document.querySelectorAll(".chip"));
+  chips.forEach(function(c){c.addEventListener("click",function(){$("margin").value=c.getAttribute("data-m");calc()})});
+  $("newDesign").addEventListener("change",function(){$("designRow").hidden=!this.checked;calc()});
+
+  var COLORS={material:"var(--c-material)",machine:"var(--c-machine)",labor:"var(--c-labor)",extras:"var(--c-extras)",fail:"var(--c-fail)",profit:"var(--c-profit)"};
+
+  function compute(){
+    var qty=Math.max(1,Math.round(num("qty"))||1);
+    var grams=num("grams");
+    var m=S.mats[parseInt(sel.value,10)||0];
+    var hours=num("hrs")+num("mins")/60;
+    var material=grams*(m.p/1000)*(1+S.waste/100);
+    var machine=hours*S.machine;
+    var labor=num("post")/60*S.labor;
+    var extras=num("extras");
+    var cost=material+machine+labor+extras;
+    var fail=cost*S.fail/100;
+    var margin=num("margin")/100;
+    var raw=(cost+fail)*(1+margin);
+    var floored=raw<S.min;
+    var step=S.step>0?S.step:1;
+    var unit=Math.max(raw,S.min);
+    unit=Math.ceil(unit/step-1e-9)*step;
+    var profit=unit-cost-fail;
+    var design=$("newDesign").checked?Math.ceil(num("designMin")/60*S.labor/step-1e-9)*step:0;
+    var total=unit*qty+design;
+    return {qty:qty,material:material,machine:machine,labor:labor,extras:extras,cost:cost,fail:fail,unit:unit,profit:profit,design:design,total:total,hours:hours,floored:floored,mat:m};
+  }
+
+  function calc(){
+    var r=compute();
+    var cur="TND";
+    $("barPrice").textContent=price(r.unit);
+    $("barSub").textContent=r.qty>1?"per piece, "+price(r.total)+" "+cur+" for "+r.qty:"per piece";
+    $("unit").textContent=price(r.unit);
+    $("total").textContent=price(r.total);
+    $("totLabel").textContent=r.qty>1||r.design>0?"Total for "+r.qty+(r.design>0?" + design":""):"Total";
+
+    var parts=[
+      ["material","Material","filament "+fmt(num("grams"),0)+" g of "+r.mat.n,r.material],
+      ["machine","Machine","print time "+fmt(r.hours,1)+" h",r.machine],
+      ["labor","Your time","work "+fmt(num("post"),0)+" min",r.labor],
+      ["extras","Extras","screws, packaging",r.extras],
+      ["fail","Failure allowance",fmt(S.fail,0)+"% of cost",r.fail],
+      ["profit","Profit","margin and rounding",r.profit]
+    ];
+    var stack=$("stack"),rows=$("rows");stack.innerHTML="";rows.innerHTML="";
+    parts.forEach(function(p){
+      var w=r.unit>0?Math.max(0,p[3])/r.unit*100:0;
+      var i=document.createElement("i");i.style.width=w+"%";i.style.background=COLORS[p[0]];stack.appendChild(i);
+      var li=document.createElement("li");
+      var d=document.createElement("span");d.className="dot";d.style.background=COLORS[p[0]];
+      var nm=document.createElement("span");nm.className="nm";nm.textContent=p[1];
+      var sm=document.createElement("small");sm.textContent=p[2];nm.appendChild(sm);
+      var v=document.createElement("span");v.className="v";v.textContent=money(p[3]);
+      li.appendChild(d);li.appendChild(nm);li.appendChild(v);rows.appendChild(li);
+    });
+    $("sCost").textContent=money(r.cost);
+    $("sProfit").textContent=money(r.profit)+" TND";
+    $("sHour").textContent=r.hours>0?money(r.profit/r.hours)+" TND":"n/a";
+    var notes=[];
+    if(r.floored)notes.push("The minimum price of "+price(S.min)+" TND applies.");
+    if(r.design>0)notes.push("Modelling fee of "+money(r.design)+" TND is added once, without margin.");
+    if(r.profit<0)notes.push("The price is below your cost. Raise the margin or the minimum.");
+    $("note").textContent=notes.join(" ");
+
+    var name=$("jobName").value.trim()||"3D printed part";
+    var q=name+(r.qty>1?" x"+r.qty:"")+": "+price(r.unit)+" TND"+(r.qty>1?" each":"");
+    if(r.design>0)q+="\nDesign (one time): "+price(r.design)+" TND";
+    if(r.qty>1||r.design>0)q+="\nTotal: "+price(r.total)+" TND";
+    $("quoteText").value=q;
+  }
+
+  ["jobName","qty","grams","filament","hrs","mins","post","extras","designMin","margin"].forEach(function(id){
+    $(id).addEventListener("input",calc);$(id).addEventListener("change",calc);
+  });
+
+  $("copyBtn").addEventListener("click",function(){
+    var ta=$("quoteText"),b=this;
+    function done(t){b.textContent=t;setTimeout(function(){b.textContent="Copy message"},1800)}
+    ta.focus();ta.select();ta.setSelectionRange(0,ta.value.length);
+    try{
+      if(navigator.clipboard&&navigator.clipboard.writeText){
+        navigator.clipboard.writeText(ta.value).then(function(){done("Copied")},function(){done("Selected, press copy")});
+      }else{done("Selected, press copy")}
+    }catch(e){done("Selected, press copy")}
+  });
+
+  /* ---------- invoices ---------- */
+  var IKEY="ray-print-invoices-v1",IV={n:0,list:[]};
+  try{var r0=localStorage.getItem(IKEY);if(r0){var q0=JSON.parse(r0);if(q0&&q0.list&&q0.n>=0)IV=q0}}catch(e){}
+  function isave(){try{localStorage.setItem(IKEY,JSON.stringify(IV))}catch(e){}}
+  var cart=[];
+  var TT={
+    fr:{inv:"FACTURE",pre:"FAC",no:"N°",date:"Date",client:"Client",desc:"Désignation",qty:"Qté",unit:"Prix unitaire",amt:"Montant",sub:"Total HT",vat:"TVA",tot:"Total TTC",totNoVat:"Total",thanks:"Merci pour votre confiance.",design:"Conception 3D",part:"Pièce imprimée en 3D"},
+    en:{inv:"INVOICE",pre:"INV",no:"No.",date:"Date",client:"Bill to",desc:"Description",qty:"Qty",unit:"Unit price",amt:"Amount",sub:"Subtotal",vat:"VAT",tot:"Total",totNoVat:"Total",thanks:"Thank you for your business.",design:"3D design",part:"3D printed part"}
+  };
+  function pad(n){return ("000"+n).slice(-4)}
+  function today(){var d=new Date();return d.getFullYear()+"-"+("0"+(d.getMonth()+1)).slice(-2)+"-"+("0"+d.getDate()).slice(-2)}
+  function dmy(s){var p=(s||"").split("-");return p.length===3?p[2]+"/"+p[1]+"/"+p[0]:s}
+  function amt(n){return Math.abs(n-Math.round(n))<1e-9?fmt(Math.round(n),0):fmt(n,2)}
+  function totals(lines,vat){var s=0;lines.forEach(function(l){s+=l.q*l.u});var v=s*(vat||0)/100;return {sub:s,vat:v,tot:s+v}}
+  function el(tag,cls,txt){var e=document.createElement(tag);if(cls)e.className=cls;if(txt!=null)e.textContent=txt;return e}
+  function nextNo(){var t=TT[S.lang]||TT.fr;return t.pre+"-"+(($("invDate").value||today()).slice(0,4))+"-"+pad(IV.n+1)}
+
+  function renderCart(){
+    var ul=$("invLines");ul.innerHTML="";
+    cart.forEach(function(l,i){
+      var li=el("li");
+      var nm=el("span","nm",l.d);nm.appendChild(el("small",null,l.q+" × "+amt(l.u)+" TND"));
+      var v=el("span","v",amt(l.q*l.u));
+      var x=el("button","chip","Remove");x.type="button";x.setAttribute("aria-label","Remove "+l.d);
+      x.addEventListener("click",function(){cart.splice(i,1);renderCart()});
+      li.appendChild(nm);li.appendChild(v);li.appendChild(x);ul.appendChild(li);
+    });
+    var tt=totals(cart,S.vat);
+    $("invEmpty").hidden=cart.length>0;
+    $("invTot").textContent=amt(tt.tot)+" TND";
+    $("invVatNote").textContent=S.vat>0?"VAT of "+fmt(S.vat,0)+"% ("+money(tt.vat)+" TND) is added on top of the prices.":"";
+    $("saveInv").disabled=cart.length===0;
+    $("invNo").value=nextNo();
+  }
+
+  function invText(inv){
+    var t=TT[inv.lang]||TT.fr,o=[];
+    o.push((inv.biz.name||"")+" - "+t.inv+" "+inv.no);
+    o.push(t.date+": "+dmy(inv.date));
+    if(inv.client)o.push(t.client+": "+inv.client);
+    o.push("");
+    inv.lines.forEach(function(l){o.push(l.d+" - "+l.q+" x "+amt(l.u)+" = "+amt(l.q*l.u)+" TND")});
+    var tt=totals(inv.lines,inv.vat);o.push("");
+    if(inv.vat>0){o.push(t.sub+": "+amt(tt.sub)+" TND");o.push(t.vat+" "+fmt(inv.vat,0)+"%: "+amt(tt.vat)+" TND");o.push(t.tot+": "+amt(tt.tot)+" TND")}
+    else o.push(t.totNoVat+": "+amt(tt.tot)+" TND");
+    if(inv.biz.note){o.push("");o.push(inv.biz.note)}
+    return o.join("\n");
+  }
+
+  function showInvoice(inv){
+    var t=TT[inv.lang]||TT.fr,box=$("invoice");box.innerHTML="";
+    var head=el("div","ih"),l=el("div");
+    l.appendChild(el("div","ibiz",inv.biz.name||"-"));
+    if(inv.biz.addr)l.appendChild(el("div","imut",inv.biz.addr));
+    if(inv.biz.phone)l.appendChild(el("div","imut",inv.biz.phone));
+    var r=el("div","ir");
+    r.appendChild(el("div","ititle",t.inv));
+    r.appendChild(el("div",null,t.no+" "+inv.no));
+    r.appendChild(el("div","imut",t.date+": "+dmy(inv.date)));
+    head.appendChild(l);head.appendChild(r);box.appendChild(head);
+    if(inv.client||inv.phone){
+      var c=el("div","icli");c.appendChild(el("div","imut",t.client));
+      if(inv.client)c.appendChild(el("div","ib",inv.client));
+      if(inv.phone)c.appendChild(el("div",null,inv.phone));
+      box.appendChild(c);
+    }
+    var wrap=el("div","iwrap"),tb=el("table"),th=el("thead"),hr=el("tr");
+    [t.desc,t.qty,t.unit,t.amt].forEach(function(h,i){hr.appendChild(el("th",i?"n":null,h))});
+    th.appendChild(hr);tb.appendChild(th);
+    var tbd=el("tbody");
+    inv.lines.forEach(function(ln){
+      var tr=el("tr");
+      tr.appendChild(el("td",null,ln.d));tr.appendChild(el("td","n",String(ln.q)));
+      tr.appendChild(el("td","n",amt(ln.u)));tr.appendChild(el("td","n",amt(ln.q*ln.u)));
+      tbd.appendChild(tr);
+    });
+    tb.appendChild(tbd);wrap.appendChild(tb);box.appendChild(wrap);
+    var tt=totals(inv.lines,inv.vat),tot=el("div","itot");
+    function row(a,b,s){var d=el("div",s?"strong":null);d.appendChild(el("span",null,a));d.appendChild(el("span","n",b+" TND"));tot.appendChild(d)}
+    if(inv.vat>0){row(t.sub,amt(tt.sub));row(t.vat+" "+fmt(inv.vat,0)+"%",amt(tt.vat));row(t.tot,amt(tt.tot),1)}
+    else row(t.totNoVat,amt(tt.tot),1);
+    box.appendChild(tot);
+    if(inv.biz.note)box.appendChild(el("div","inote",inv.biz.note));
+    box.appendChild(el("div","imut ithx",t.thanks));
+    $("invText").value=invText(inv);
+    $("invView").hidden=false;
+    $("invView").scrollIntoView();
+  }
+
+  function renderHist(){
+    var ul=$("histList");ul.innerHTML="";
+    $("histEmpty").hidden=IV.list.length>0;
+    IV.list.forEach(function(inv){
+      var li=el("li"),b=el("button","hbtn");b.type="button";
+      var tt=totals(inv.lines,inv.vat);
+      b.appendChild(el("span",null,inv.no));
+      b.appendChild(el("span","hsub",(inv.client||"No client name")+" · "+dmy(inv.date)));
+      b.appendChild(el("span","v",amt(tt.tot)+" TND"));
+      b.addEventListener("click",function(){showInvoice(inv)});
+      var d=el("button","chip","Delete"),armed=false;d.type="button";
+      d.addEventListener("click",function(){
+        if(!armed){armed=true;d.textContent="Sure?";return}
+        IV.list.splice(IV.list.indexOf(inv),1);isave();renderHist();
+      });
+      li.appendChild(b);li.appendChild(d);ul.appendChild(li);
+    });
+  }
+
+  $("addLine").addEventListener("click",function(){
+    var r=compute(),t=TT[S.lang]||TT.fr;
+    cart.push({d:$("jobName").value.trim()||t.part,q:r.qty,u:r.unit});
+    if(r.design>0)cart.push({d:t.design,q:1,u:r.design});
+    renderCart();
+  });
+  $("saveInv").addEventListener("click",function(){
+    if(!cart.length)return;
+    var date=$("invDate").value||today(),t=TT[S.lang]||TT.fr;
+    IV.n+=1;
+    var inv={no:t.pre+"-"+date.slice(0,4)+"-"+pad(IV.n),date:date,client:$("cli").value.trim(),phone:$("cliPhone").value.trim(),lines:cart.slice(),vat:S.vat,lang:S.lang,biz:clone(S.biz)};
+    IV.list.unshift(inv);if(IV.list.length>200)IV.list.length=200;
+    isave();cart=[];$("cli").value="";$("cliPhone").value="";
+    renderCart();renderHist();showInvoice(inv);
+  });
+  $("invDate").addEventListener("input",renderCart);
+  $("invDate").addEventListener("change",renderCart);
+  $("closeInv").addEventListener("click",function(){$("invView").hidden=true;$("invCard").scrollIntoView()});
+  $("copyInv").addEventListener("click",function(){
+    var ta=$("invText"),b=this;
+    function done(x){b.textContent=x;setTimeout(function(){b.textContent="Copy invoice text"},1800)}
+    ta.focus();ta.select();ta.setSelectionRange(0,ta.value.length);
+    try{
+      if(navigator.clipboard&&navigator.clipboard.writeText){
+        navigator.clipboard.writeText(ta.value).then(function(){done("Copied")},function(){done("Selected, press copy")});
+      }else{done("Selected, press copy")}
+    }catch(e){done("Selected, press copy")}
+  });
+
+  [["s_bizname","name"],["s_bizphone","phone"],["s_bizaddr","addr"],["s_biznote","note"]].forEach(function(p){
+    $(p[0]).addEventListener("input",function(){S.biz[p[1]]=$(p[0]).value;save()});
+  });
+  $("s_lang").addEventListener("change",function(){S.lang=$("s_lang").value;save();renderCart()});
+  $("s_vat").addEventListener("input",function(){var v=parseFloat($("s_vat").value);S.vat=isFinite(v)&&v>0?v:0;save();renderCart()});
+
+  buildMats();loadRates();calc();
+  $("invDate").value=today();
+  renderCart();renderHist();
+})();
+</script>
+
+<script>
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", function () {
+    navigator.serviceWorker.register("./service-worker.js").catch(function (err) {
+      console.warn("Service worker registration failed:", err);
+    });
+  });
+}
+</script>
+</body>
+</html>
