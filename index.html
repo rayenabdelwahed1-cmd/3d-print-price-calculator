@@ -59,6 +59,29 @@ body{background:var(--bg);color:var(--ink);font:400 16px/1.45 var(--font-body)}
 }
 </style>
 
+
+<style>
+.project-tools{display:grid;gap:12px}
+.project-tools .grid{margin-top:4px}
+.project-list{display:grid;gap:10px;margin-top:12px}
+.project-card{border:1px solid var(--line);border-radius:9px;padding:12px;background:var(--field)}
+.project-top{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}
+.project-name{font-weight:600}
+.project-meta{font-size:12px;color:var(--muted);margin-top:3px}
+.project-total{font:600 18px var(--font-num);white-space:nowrap}
+.project-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.project-actions .btn{margin-top:0}
+.project-detail{margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
+.project-line{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;padding:9px 0;border-bottom:1px solid var(--line)}
+.project-line:last-child{border-bottom:0}
+.project-line small{display:block;color:var(--muted);font-size:12px}
+.project-balance{display:flex;justify-content:space-between;gap:12px;align-items:center;margin-top:12px;padding-top:12px;border-top:2px solid var(--line);font-weight:600}
+.project-balance strong{font:600 20px var(--font-num)}
+.btn.small{min-height:36px;padding:6px 10px;font-size:13px}
+.invoice .idetail{display:block;color:#5a6a77;font-size:11px;line-height:1.35;margin-top:3px}
+@media print{.project-tools{display:none!important}}
+</style>
+
 </head>
 <body>
 
@@ -213,6 +236,28 @@ details.card[open] summary{margin-bottom:12px}
 .hbtn .hsub{grid-column:1;color:var(--muted);font-size:13px;font-weight:400}
 .hbtn .v{grid-row:1/3;grid-column:2;align-self:center;font:500 15px var(--font-num)}
 </style>
+
+  <section class="card" id="projectCard" aria-labelledby="projectH">
+    <h2 id="projectH">Ongoing client projects</h2>
+    <div class="hint">Keep adding each printed part to the same client project. The running balance updates automatically.</div>
+    <div class="project-tools">
+      <div class="grid">
+        <div><label for="projClient">Client name</label><input id="projClient" type="text" placeholder="e.g. Bessem" autocomplete="off"></div>
+        <div><label for="projPhone">Client phone (optional)</label><input id="projPhone" type="text" placeholder="Phone number" autocomplete="off"></div>
+        <div class="wide"><label for="projName">Project name</label><input id="projName" type="text" placeholder="e.g. Hybrid transmission prototype" autocomplete="off"></div>
+        <div class="wide"><button type="button" class="btn" id="createProject">Create project</button></div>
+      </div>
+      <div>
+        <label for="activeProject">Select an ongoing project</label>
+        <select id="activeProject"><option value="">No project selected</option></select>
+        <button type="button" class="btn" id="addToProject" disabled>Add current print to this project</button>
+        <div class="hint">Fill in the piece details in “The job” above, then add it here. Each entry saves its weight, material, print time, work time and price.</div>
+      </div>
+    </div>
+    <div id="projectList" class="project-list"></div>
+    <div class="note">Projects are saved in this browser on this device, just like your existing invoices. Keep a PDF backup when you finish a project.</div>
+  </section>
+
   <section class="card" id="invCard" aria-labelledby="invH">
     <h2 id="invH">Invoice</h2>
     <button type="button" class="btn" id="addLine" style="margin-top:0">Add this piece to the invoice</button>
@@ -446,6 +491,90 @@ details.card[open] summary{margin-bottom:12px}
   function el(tag,cls,txt){var e=document.createElement(tag);if(cls)e.className=cls;if(txt!=null)e.textContent=txt;return e}
   function nextNo(){var t=TT[S.lang]||TT.fr;return t.pre+"-"+(($("invDate").value||today()).slice(0,4))+"-"+pad(IV.n+1)}
 
+  /* ---------- ongoing client projects ---------- */
+  var PKEY="ray-print-projects-v1",PV={list:[],active:""};
+  try{var pr0=localStorage.getItem(PKEY);if(pr0){var pq0=JSON.parse(pr0);if(pq0&&Array.isArray(pq0.list))PV=pq0}}catch(e){}
+  function psave(){try{localStorage.setItem(PKEY,JSON.stringify(PV))}catch(e){}}
+  function projectTotal(p){return p.lines.reduce(function(s,l){return s+(l.q*l.u)},0)}
+  function projectSpecs(r){
+    var mins=Math.round(r.hours*60),h=Math.floor(mins/60),m=mins%60;
+    return fmt(num("grams"),1)+" g · "+r.mat.n+" · "+(h?h+"h ":"")+(m?m+"min":(h?"":"0min"));
+  }
+  function refreshProjectSelect(){
+    var selp=$("activeProject"),old=PV.active;selp.innerHTML="";
+    selp.appendChild(new Option("Choose a project",""));
+    PV.list.filter(function(p){return !p.closed}).forEach(function(p){
+      selp.appendChild(new Option(p.client+" — "+p.name,p.id));
+    });
+    if(PV.list.some(function(p){return p.id===old&&!p.closed}))selp.value=old;
+    else {PV.active=selp.value;psave()}
+    $("addToProject").disabled=!selp.value;
+  }
+  function renderProjects(){
+    refreshProjectSelect();
+    var wrap=$("projectList");wrap.innerHTML="";
+    if(!PV.list.length){wrap.appendChild(el("div","hint","No projects yet. Create your first client project above."));return}
+    PV.list.slice().sort(function(a,b){return b.updated-a.updated}).forEach(function(p){
+      var card=el("div","project-card"),top=el("div","project-top"),left=el("div");
+      left.appendChild(el("div","project-name",p.client+" — "+p.name));
+      left.appendChild(el("div","project-meta",(p.lines.length+" print job"+(p.lines.length===1?"":"s")+" · Last update "+dmy(p.updatedDate))));
+      left.appendChild(el("div","project-meta",p.phone||""));
+      top.appendChild(left);top.appendChild(el("div","project-total",amt(projectTotal(p))+" TND"));card.appendChild(top);
+      var actions=el("div","project-actions");
+      var view=el("button","btn small ghost",p.id===PV.active?"Selected":"Open project");view.type="button";
+      view.addEventListener("click",function(){PV.active=p.id;psave();renderProjects()});
+      actions.appendChild(view);
+      var finish=el("button","btn small",p.closed?"Invoice created":"Finish & create invoice");finish.type="button";finish.disabled=p.closed||!p.lines.length;
+      finish.addEventListener("click",function(){finalizeProject(p.id)});
+      actions.appendChild(finish);
+      if(p.closed)actions.appendChild(el("span","project-meta","Closed · invoice "+(p.invoiceNo||"created")));
+      card.appendChild(actions);
+      if(p.id===PV.active){
+        var detail=el("div","project-detail");
+        p.lines.forEach(function(ln){
+          var line=el("div","project-line"),txt=el("div"),priceEl=el("strong",null,amt(ln.q*ln.u)+" TND");
+          txt.appendChild(el("div",null,ln.d+" × "+ln.q));
+          txt.appendChild(el("small",null,ln.specs+" · Work "+ln.work+" · "+dmy(ln.date)));
+          line.appendChild(txt);line.appendChild(priceEl);detail.appendChild(line);
+        });
+        if(!p.lines.length)detail.appendChild(el("div","hint","No prints added to this project yet."));
+        var bal=el("div","project-balance");bal.appendChild(el("span",null,"Current amount owed"));bal.appendChild(el("strong",null,amt(projectTotal(p))+" TND"));detail.appendChild(bal);
+        card.appendChild(detail);
+      }
+      wrap.appendChild(card);
+    });
+  }
+  function finalizeProject(id){
+    var p=PV.list.find(function(x){return x.id===id});if(!p||!p.lines.length||p.closed)return;
+    var date=today(),t=TT[S.lang]||TT.fr;
+    IV.n+=1;
+    var lines=p.lines.map(function(l){return {d:l.d,q:l.q,u:l.u,detail:l.detail,specs:l.specs}});
+    var inv={no:t.pre+"-"+date.slice(0,4)+"-"+pad(IV.n),date:date,client:p.client,phone:p.phone,project:p.name,lines:lines,vat:S.vat,lang:S.lang,biz:clone(S.biz)};
+    IV.list.unshift(inv);if(IV.list.length>200)IV.list.length=200;
+    p.closed=true;p.invoiceNo=inv.no;p.closedDate=date;
+    isave();psave();renderHist();renderProjects();showInvoice(inv);
+  }
+  $("createProject").addEventListener("click",function(){
+    var client=$("projClient").value.trim(),name=$("projName").value.trim();
+    if(!client||!name){alert("Please enter both the client name and project name.");return}
+    var p={id:"p"+Date.now()+"-"+Math.floor(Math.random()*100000),client:client,phone:$("projPhone").value.trim(),name:name,created:Date.now(),updated:Date.now(),updatedDate:today(),lines:[],closed:false};
+    PV.list.push(p);PV.active=p.id;psave();
+    $("projClient").value="";$("projPhone").value="";$("projName").value="";
+    renderProjects();
+  });
+  $("activeProject").addEventListener("change",function(){PV.active=this.value;psave();$("addToProject").disabled=!this.value;renderProjects()});
+  $("addToProject").addEventListener("click",function(){
+    var p=PV.list.find(function(x){return x.id===PV.active&&!x.closed});if(!p)return;
+    var r=compute(),name=$("jobName").value.trim()||"3D printed part";
+    var specs=projectSpecs(r),detail="Work: "+num("post")+" min · Extras: "+money(num("extras"))+" TND";
+    var line={d:name,q:r.qty,u:r.unit,specs:specs,detail:detail,grams:num("grams"),material:r.mat.n,printMinutes:Math.round(r.hours*60),work:num("post"),extras:num("extras"),date:today()};
+    p.lines.push(line);
+    if(r.design>0)p.lines.push({d:"3D design / modelling",q:1,u:r.design,specs:"—",detail:"One-time modelling fee",date:today(),work:0});
+    p.updated=Date.now();p.updatedDate=today();psave();renderProjects();
+    $("jobName").value="";calc();
+  });
+
+
   function renderCart(){
     var ul=$("invLines");ul.innerHTML="";
     cart.forEach(function(l,i){
@@ -469,6 +598,7 @@ details.card[open] summary{margin-bottom:12px}
     o.push((inv.biz.name||"")+" - "+t.inv+" "+inv.no);
     o.push(t.date+": "+dmy(inv.date));
     if(inv.client)o.push(t.client+": "+inv.client);
+    if(inv.project)o.push("Project: "+inv.project);
     o.push("");
     inv.lines.forEach(function(l){o.push(l.d+" - "+l.q+" x "+amt(l.u)+" = "+amt(l.q*l.u)+" TND")});
     var tt=totals(inv.lines,inv.vat);o.push("");
@@ -489,19 +619,23 @@ details.card[open] summary{margin-bottom:12px}
     r.appendChild(el("div",null,t.no+" "+inv.no));
     r.appendChild(el("div","imut",t.date+": "+dmy(inv.date)));
     head.appendChild(l);head.appendChild(r);box.appendChild(head);
-    if(inv.client||inv.phone){
+    if(inv.client||inv.phone||inv.project){
       var c=el("div","icli");c.appendChild(el("div","imut",t.client));
       if(inv.client)c.appendChild(el("div","ib",inv.client));
       if(inv.phone)c.appendChild(el("div",null,inv.phone));
+      if(inv.project)c.appendChild(el("div",null,"Project: "+inv.project));
       box.appendChild(c);
     }
     var wrap=el("div","iwrap"),tb=el("table"),th=el("thead"),hr=el("tr");
-    [t.desc,t.qty,t.unit,t.amt].forEach(function(h,i){hr.appendChild(el("th",i?"n":null,h))});
+    [t.desc,t.qty,"Print details",t.unit,t.amt].forEach(function(h,i){hr.appendChild(el("th",i===1||i===3||i===4?"n":null,h))});
     th.appendChild(hr);tb.appendChild(th);
     var tbd=el("tbody");
     inv.lines.forEach(function(ln){
-      var tr=el("tr");
-      tr.appendChild(el("td",null,ln.d));tr.appendChild(el("td","n",String(ln.q)));
+      var tr=el("tr"),desc=el("td");
+      desc.appendChild(el("div",null,ln.d));
+      if(ln.detail)desc.appendChild(el("small","idetail",ln.detail));
+      tr.appendChild(desc);tr.appendChild(el("td","n",String(ln.q)));
+      tr.appendChild(el("td",null,ln.specs||"—"));
       tr.appendChild(el("td","n",amt(ln.u)));tr.appendChild(el("td","n",amt(ln.q*ln.u)));
       tbd.appendChild(tr);
     });
@@ -575,7 +709,7 @@ details.card[open] summary{margin-bottom:12px}
 
   buildMats();loadRates();calc();
   $("invDate").value=today();
-  renderCart();renderHist();
+  renderCart();renderHist();renderProjects();
 })();
 </script>
 

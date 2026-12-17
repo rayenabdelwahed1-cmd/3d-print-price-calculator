@@ -20,3 +20,6 @@ Clearing the browser's site data can erase locally saved rates and invoices. Con
 
 PDF INVOICES
 Open a saved or newly created invoice and press 'Save invoice as PDF'. In the print dialog, choose 'Save as PDF' (on Android, use the printer/destination selector if needed).
+
+ONGOING CLIENT PROJECTS
+Create a client project, then add each print job as it is completed. The project keeps a running balance and records the part name, quantity, filament weight/material, print duration, work time and price. Use "Finish & create invoice" to create one final invoice for the complete project. Project records are stored locally in this browser/device.
