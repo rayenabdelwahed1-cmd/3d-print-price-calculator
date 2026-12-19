@@ -75,6 +75,7 @@ body{background:var(--bg);color:var(--ink);font:400 16px/1.45 var(--font-body)}
 .project-line{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;padding:9px 0;border-bottom:1px solid var(--line)}
 .project-line:last-child{border-bottom:0}
 .project-line small{display:block;color:var(--muted);font-size:12px}
+.project-line-main{min-width:0}.project-line-actions{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;margin-top:6px}.project-line-actions .chip{min-height:32px;padding:4px 9px;font-size:12px}
 .project-balance{display:flex;justify-content:space-between;gap:12px;align-items:center;margin-top:12px;padding-top:12px;border-top:2px solid var(--line);font-weight:600}
 .project-balance strong{font:600 20px var(--font-num)}
 .btn.small{min-height:36px;padding:6px 10px;font-size:13px}
@@ -528,13 +529,33 @@ details.card[open] summary{margin-bottom:12px}
       finish.addEventListener("click",function(){finalizeProject(p.id)});
       actions.appendChild(finish);
       if(p.closed)actions.appendChild(el("span","project-meta","Closed · invoice "+(p.invoiceNo||"created")));
+      var removeProject=el("button","btn small ghost","Delete project");removeProject.type="button";
+      removeProject.addEventListener("click",function(){
+        var msg="Delete project ‘"+p.name+"’ for "+p.client+"? This removes its project history."+(p.closed?" The already-created invoice will remain in Saved invoices.":"");
+        if(!confirm(msg))return;
+        PV.list=PV.list.filter(function(x){return x.id!==p.id});
+        if(PV.active===p.id)PV.active="";
+        psave();renderProjects();
+      });
+      actions.appendChild(removeProject);
       card.appendChild(actions);
       if(p.id===PV.active){
         var detail=el("div","project-detail");
-        p.lines.forEach(function(ln){
-          var line=el("div","project-line"),txt=el("div"),priceEl=el("strong",null,amt(ln.q*ln.u)+" TND");
+        p.lines.forEach(function(ln,index){
+          var line=el("div","project-line"),txt=el("div","project-line-main"),priceEl=el("strong",null,amt(ln.q*ln.u)+" TND");
           txt.appendChild(el("div",null,ln.d+" × "+ln.q));
-          txt.appendChild(el("small",null,ln.specs+" · Work "+ln.work+" · "+dmy(ln.date)));
+          txt.appendChild(el("small",null,(ln.specs||"—")+" · Work "+(ln.work||0)+" min · "+dmy(ln.date)));
+          if(!p.closed){
+            var lineActions=el("div","project-line-actions"),edit=el("button","chip","Edit"),del=el("button","chip","Delete");
+            edit.type="button";del.type="button";
+            edit.addEventListener("click",function(){editProjectLine(p.id,index)});
+            del.addEventListener("click",function(){
+              if(!confirm("Delete ‘"+ln.d+"’ from this project? The project total will be recalculated."))return;
+              var current=PV.list.find(function(x){return x.id===p.id});if(!current||current.closed)return;
+              current.lines.splice(index,1);current.updated=Date.now();current.updatedDate=today();psave();renderProjects();
+            });
+            lineActions.appendChild(edit);lineActions.appendChild(del);txt.appendChild(lineActions);
+          }
           line.appendChild(txt);line.appendChild(priceEl);detail.appendChild(line);
         });
         if(!p.lines.length)detail.appendChild(el("div","hint","No prints added to this project yet."));
@@ -544,6 +565,27 @@ details.card[open] summary{margin-bottom:12px}
       wrap.appendChild(card);
     });
   }
+  function editProjectLine(projectId,lineIndex){
+    var p=PV.list.find(function(x){return x.id===projectId&&!x.closed});if(!p)return;
+    var l=p.lines[lineIndex];if(!l)return;
+    function ask(label,value){return prompt(label,value==null?"":String(value))}
+    var d=ask("Part / service name:",l.d);if(d===null)return;
+    var q=ask("Quantity:",l.q);if(q===null)return;
+    var grams=ask("Filament weight in grams (per piece):",l.grams==null?"":l.grams);if(grams===null)return;
+    var material=ask("Material:",l.material||"");if(material===null)return;
+    var printMinutes=ask("Print time in minutes (per piece):",l.printMinutes==null?"":l.printMinutes);if(printMinutes===null)return;
+    var work=ask("Work time in minutes (per piece):",l.work==null?0:l.work);if(work===null)return;
+    var extras=ask("Extras per piece (TND):",l.extras==null?0:l.extras);if(extras===null)return;
+    var u=ask("Selling price per piece (TND):",l.u);if(u===null)return;
+    q=Number(q);grams=Number(grams||0);printMinutes=Number(printMinutes||0);work=Number(work||0);extras=Number(extras||0);u=Number(u);
+    if(!d.trim()||!Number.isFinite(q)||q<1||!Number.isFinite(grams)||grams<0||!Number.isFinite(printMinutes)||printMinutes<0||!Number.isFinite(work)||work<0||!Number.isFinite(extras)||extras<0||!Number.isFinite(u)||u<0){alert("Please enter a valid name and non-negative numbers. Quantity must be at least 1.");return}
+    l.d=d.trim();l.q=Math.floor(q);l.grams=grams;l.material=material.trim();l.printMinutes=printMinutes;l.work=work;l.extras=extras;l.u=u;
+    var h=Math.floor(printMinutes/60),m=printMinutes%60;
+    l.specs=(grams?fmt(grams,1)+" g · ":"")+(l.material?l.material+" · ":"")+(h?h+"h ":"")+(m?m+"min":(h?"":"0min"));
+    l.detail="Work: "+work+" min · Extras: "+money(extras)+" TND";
+    p.updated=Date.now();p.updatedDate=today();psave();renderProjects();
+  }
+
   function finalizeProject(id){
     var p=PV.list.find(function(x){return x.id===id});if(!p||!p.lines.length||p.closed)return;
     var date=today(),t=TT[S.lang]||TT.fr;

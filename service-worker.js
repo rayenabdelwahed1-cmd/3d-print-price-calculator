@@ -1,4 +1,4 @@
-const CACHE_NAME = "print-price-calculator-v3";
+const CACHE_NAME = "print-price-calculator-v4";
 const APP_FILES = [
   "./",
   "./index.html",
